@@ -5,8 +5,8 @@ from django.core.paginator import Paginator, InvalidPage
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 
-from .models import Song, Request
-from .forms import KaraokeRequestForm
+from .models import Song, Submission, Request
+from .forms import KaraokeRequestForm, KaraokeSubmissionForm
 
 
 def karaoke_list(request: HttpRequest, page: int) -> HttpResponse:
@@ -46,6 +46,35 @@ def karaoke_list(request: HttpRequest, page: int) -> HttpResponse:
     }
 
     return render(request, 'karaoke/list.html', context=context)
+
+@login_required
+def submit_song(request: HttpRequest) -> HttpResponse:
+
+    submissions_list = Submission.objects.filter().distinct().order_by('id')
+    context = {'submissions': submissions_list}
+
+    if request.method == 'POST':
+        form = KaraokeSubmissionForm(request.POST)
+        if request.user.is_authenticated:
+            pending_submissions = len(submissions_list.filter(submitter=request.user.member))
+            SUBMISSION_LIMIT = 1000
+            if pending_submissions < SUBMISSION_LIMIT and form.is_valid():
+                form.submit(request.user.member)
+                messages.add_message(request, messages.SUCCESS, 'Your request has been submitted!')
+            elif not form.is_valid():
+                form_errors = form.non_field_errors()
+                if form_errors:
+                    # Either the request is a duplicate or the song is already in the list
+                    for error in form_errors:
+                        messages.add_message(request, messages.ERROR, str(error))
+                else:
+                    messages.add_message(request, messages.ERROR, 'Please correct the errors below')
+                context['form'] = form
+            else:
+                messages.add_message(request, messages.ERROR, 'You have too many pending requests.')
+        else:
+            messages.add_message(request, messages.ERROR, 'You need to login to request songs.')
+    return render(request, 'karaoke/submission.html', context=context)
 
 @login_required
 def request_song(request: HttpRequest) -> HttpResponse:
