@@ -14,5 +14,6 @@ urlpatterns = [
     path('github', views.github, name='github'),
     path('klist', views.karaoke_list, name='karaoke_list'),
     path('favicon.ico', views.favicon, name='favicon'),
+    path('constitution', views.constitution, name='constitution'),
 ]
 

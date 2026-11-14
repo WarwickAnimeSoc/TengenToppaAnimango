@@ -76,3 +76,6 @@ def karaoke_list(request: HttpRequest) -> HttpResponse:
 
 def favicon(request: HttpRequest) -> HttpResponse:
     return redirect('static/images/favicon/favicon.ico')
+
+def constitution(request: HttpRequest) -> HttpResponse:
+    return redirect('static/files/Society Constitution.pdf')
