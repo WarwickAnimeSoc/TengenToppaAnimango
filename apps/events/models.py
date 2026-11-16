@@ -77,6 +77,13 @@ class Event(models.Model):
         # Prefix in template: "Signups for this event will open "
         return '{0!s} at {1!s}'.format(nice_date(self.signups_open_date), nice_time(self.signups_open_date))
 
+    def nice_homepage_desc(self) -> str:
+        # Used when displaying the event on home page
+        desc = dateformat.format(self.event_start_date, "d M, H:i")
+        if self.event_location:
+            desc += f" - {self.event_location}"
+        return desc
+
     def nice_when_descriptor(self) -> str:
         # Used when displaying the event's details
         # Prefix in template: "When: "

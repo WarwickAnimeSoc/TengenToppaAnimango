@@ -133,6 +133,7 @@ Home
                 <div class="card mb-3">
                     <div class="card-body overflow-hidden">
                         <h5 class="card-title">{{ event.title }}</h5>
+                        <p class="card-subtitle text-body-secondary mb-2">{{ event.nice_homepage_desc }}</p>
                         <a href="{% url 'events:event_detail' event_id=event.id %}" class="card-link">Details</a>
                     </div>
                 </div>
@@ -149,6 +150,7 @@ Home
                 <div class="card mb-3">
                     <div class="card-body overflow-hidden">
                         <h5 class="card-title">{{ event.title }}</h5>
+                        <p class="card-subtitle text-body-secondary mb-2">{{ event.nice_homepage_desc }}</p>
                         <a href="{% url 'events:event_detail' event_id=event.id %}" class="card-link">Details</a>
                     </div>
                 </div>
