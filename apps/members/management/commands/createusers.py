@@ -2,12 +2,7 @@ import logging
 import httpx2
 from smtplib import SMTPAuthenticationError
 
-# Attempt to use cElementTree instead of ElementTree if possible, as it's faster and uses less memory.
-# Credit to Sorc
-try:
-    from xml.etree.cElementTree import ElementTree, Element, fromstring
-except ImportError:
-    from xml.etree.ElementTree import ElementTree, Element, fromstring
+from xml.etree.ElementTree import Element, fromstring
 
 from django.core.management.base import BaseCommand
 from django.conf import settings
