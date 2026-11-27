@@ -127,3 +127,18 @@ class Member(models.Model):
 def ensure_member_exists(sender, instance, created, **kwargs):
     if created:
         Member.objects.get_or_create(user=instance)
+
+# Records when a member has joined the society,
+# to the nearest interval that we have set to poll at (see systemd).
+class SUMembershipLog(models.Model):
+    warwick_id = models.CharField(max_length=7, primary_key=True)
+    user = models.OneToOneField(
+        User,
+        null=True, 
+        blank=True,
+        unique=True,
+        on_delete=models.CASCADE
+    )
+    # Accuracy depends on server uptime and poll interval of systemd.
+    join_on = models.DateTimeField(auto_now_add=True)
+

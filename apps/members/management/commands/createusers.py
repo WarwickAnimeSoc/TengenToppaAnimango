@@ -1,3 +1,4 @@
+from apps.members.models import SUMembershipLog
 import logging
 import httpx2
 from smtplib import SMTPAuthenticationError
@@ -38,12 +39,12 @@ class SUMember:
 
         # Student ID validation
         if len(warwick_id.text) != 7:
-            raise ValueError('Warwick IDs should be a 7 digit integer! {0!s} is not valid'.format(warwick_id))
+            raise ValueError(f'Warwick IDs should be a 7 digit integer! {warwick_id} is not valid')
 
         try:
             int(warwick_id.text)
         except ValueError:
-            raise ValueError('Warwick IDs should be a 7 digit integer! {0!s} is not valid'.format(warwick_id))
+            raise ValueError(f'Warwick IDs should be a 7 digit integer! {warwick_id} is not valid')
 
         self.warwick_id = warwick_id.text
         self.first_name = title(first_name.text)
@@ -68,14 +69,85 @@ def get_members() -> list[SUMember]:
     return members
 
 
-def remove_existing_members(members_list: list[SUMember]) -> list[SUMember]:
-    # Prunes members who already have an account from a list of members.
-    new_members = []
-    for member in members_list:
-        if not User.objects.filter(username=member.warwick_id).exists():
-            new_members.append(member)
+def sync_with_database(members_list: list[SUMember], logger: logging.Logger) -> tuple[int, int, int]:
+    """
+    returns number of new members
+    """
 
-    return new_members
+    # remove all members that did not renew/drop membership from su log,
+    # but once a member always a member in the main database.
+    members_id_list = list(map(lambda m: m.warwick_id, members_list))
+    purge_su_log = SUMembershipLog.objects.exclude(warwick_id__in=members_id_list)
+    purge_su_log_count = purge_su_log.count()
+    purge_su_log.delete()
+
+    new_su_log_count = 0
+    new_member_count = 0
+    for member in members_list:
+        su_log, new_register = SUMembershipLog.objects.get_or_create(
+            warwick_id=member.warwick_id,
+        )
+
+        if not new_register and su_log.user is not None:
+            # already known in SUMembershipLog
+            continue
+
+        user = User.objects.filter(username=member.warwick_id).first()
+        if new_register and user is not None:
+            # previously a member, currently renewing,
+            # only need to save log.
+            su_log.user = user
+            su_log.save()
+            new_su_log_count += 1
+            continue
+
+        # if you reach here, there is no record of user in the database
+        # may be a first encounter in su log,
+        # or su logged but user creation failed.
+        user = register_new_member(member, logger)
+        su_log.user = user
+        su_log.save() 
+        if new_register:
+            new_su_log_count += 1
+        new_member_count += 1
+
+    return (new_member_count, new_su_log_count, purge_su_log_count)
+            
+
+def register_new_member(member: SUMember, logger: logging.Logger) -> User:
+    temporary_password = get_random_string(12)
+
+    # Try to create the new User object.
+    try:
+        user = User.objects.create_user(
+            username=member.warwick_id,
+            password=temporary_password,
+            email=member.email,
+            first_name=member.first_name,
+            last_name=member.last_name
+        )
+        user.save()
+    except Exception as e:
+        raise e
+
+    # Try to send an email to the new user containing their temporary password.
+    try:
+        send_signup_mail(user, temporary_password)
+    except SMTPAuthenticationError:
+        # Delete the user if the email fails to send
+        user.delete()
+
+        error_string = 'There was an error connecting to the society gmail. Check the less secure devices setting' \
+                       ' in gmail.'
+        raise PermissionError(error_string)
+    except Exception as e:
+        # Delete the user if the email fails to send
+        user.delete()
+        raise e
+
+    # If no errors then log the user as created
+    logger.info(f'Created user: {member.first_name} {member.last_name} ({member.warwick_id}) | Welcome email has been sent to {member.email}')
+    return user
 
 
 def send_signup_mail(user: User, password: str) -> None:
@@ -92,48 +164,6 @@ def send_signup_mail(user: User, password: str) -> None:
     send_mail(subject, message, settings.DEFAULT_FROM_EMAIL, [user.email], fail_silently=False)
 
 
-def create_new_members(members_list: list[SUMember], logger: logging.Logger) -> None:
-    # Every member in members_list should be valid at this point.
-    for member in members_list:
-        temporary_password = get_random_string(12)
-
-        # Try to create the new User object.
-        try:
-            user = User.objects.create_user(
-                username=member.warwick_id,
-                password=temporary_password,
-                email=member.email,
-                first_name=member.first_name,
-                last_name=member.last_name
-            )
-            user.save()
-        except ValueError:
-            # Need this to skip past Chih's account.
-            continue
-        except Exception as e:
-            raise e
-
-        # Try to send an email to the new user containing their temporary password.
-        try:
-            send_signup_mail(user, temporary_password)
-        except SMTPAuthenticationError:
-            # Delete the user if the email fails to send
-            user.delete()
-
-            error_string = 'There was an error connecting to the society gmail. Check the less secure devices setting' \
-                           ' in gmail.'
-            raise PermissionError(error_string)
-        except Exception as e:
-            # Delete the user if the email fails to send
-            user.delete()
-            raise e
-
-        # If no errors then log the user as created
-        logger.info('Created user: {0!s} {1!s} ({2!s}) | Welcome email has been sent to {3!s}'.format(
-            member.first_name, member.last_name, member.warwick_id, member.email
-        ))
-
-
 class Command(BaseCommand):
     help = 'Gets a list of all current members from the SU and creates accounts for them'
 
@@ -142,14 +172,12 @@ class Command(BaseCommand):
 
         try:
             members_list = get_members()
-            new_members = remove_existing_members(members_list)
+            counts = sync_with_database(members_list, logger)
             logger.info(
-                'Synced with SU. Total members: {0!s} | New members: {1!s}'.format(len(members_list), len(new_members)))
+                    f'Synced SU members: (total: {len(members_list)}, new: {counts[1]}, purged: {counts[2]}) | New accounts: {counts[0]}'
+            )
 
-            if new_members:
-                create_new_members(new_members, logger)
-                pass
-            print('[SUCCESS] Created {0!s} new members!'.format(len(new_members)))  # For discord bot
+            print(f'Synced SU members: (total: {len(members_list)}, new: {counts[1]}, purged: {counts[2]}) | New accounts: {counts[0]}') # For discord bot
         except Exception as e:
-            print('[ERROR] {0!s}'.format(e))   # For discord bot
+            print(f'[ERROR] {e}')   # For discord bot
             logger.exception(e)
