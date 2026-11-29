@@ -24,4 +24,5 @@ urlpatterns = [
     path('discord/link/', views.link_discord, name="link_discord"),
     path('discord/unlink/', views.unlink_discord, name="unlink_discord"),
     path('discord/verify/', views.verify_discord, name="verify_discord"),
+    path('sulog/<warwick_id>/<duration>', views.su_log_search, name="sulog_search"),
 ]

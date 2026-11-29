@@ -4,9 +4,9 @@ from asgiref.sync import sync_to_async
 import asyncio
 import nh3
 import httpx2
+import secrets
 from django.urls import reverse
 from urllib.parse import quote_plus
-import socket
 from django.conf import settings
 from apps.members.models import Member
 from django.http import HttpRequest, HttpResponse, HttpResponseBadRequest
@@ -16,8 +16,11 @@ from django.shortcuts import render, redirect
 from django.contrib.auth import authenticate, login, logout, update_session_auth_hash
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.utils.timezone import now
+from django.utils.dateparse import parse_duration
 
 from apps.library.models import Request, ArchivedRequest
+from apps.members.models import SUMembershipLog
 from .forms import ProfileEditForm, OverridePasswordChangeForm, OverridePasswordRestForm
 
 def login_view(request: HttpRequest) -> HttpResponse:
@@ -229,3 +232,39 @@ def password_reset_redirect(request: HttpRequest) -> HttpResponse:
     messages.add_message(request, messages.SUCCESS,
                  'Your password has been reset. You can now log in using your new password.')
     return redirect('miscellaneous:home')
+
+
+def su_log_search(request: HttpRequest, warwick_id: str, duration: str) -> HttpResponse:
+
+    ###############################################################
+    # DO NOT TOUCH THE FOLLOWING AUTHENTICATION CODE
+    # UNLESS YOU KNOW ABOUT TIMING ATTACKS AND CONSTANT TIME CODE
+    ###############################################################
+    token = request.headers.get('X-SU-LOG-TOKEN')
+    authorised = False
+    if len(token) != len(settings.SU_LOG_TOKEN):
+        authorised = secrets.compare_digest(token, settings.FAKE_SU_LOG_TOKEN)
+    else:
+        authorised = secrets.compare_digest(token, settings.SU_LOG_TOKEN)
+
+    if not authorised:
+        return HttpResponse(status=404)
+    ###############################################################
+    # DO NOT TOUCH THE ABOVE AUTHENTICATION CODE
+    # UNLESS YOU KNOW ABOUT TIMING ATTACKS AND CONSTANT TIME CODE
+    ###############################################################
+
+    # check parse_duration docs for accepted duration formats
+    delta = parse_duration(duration)
+    su_log = SUMembershipLog.objects.filter(warwick_id=warwick_id).first()
+
+    if su_log is None:
+        return HttpResponse(status=404)
+
+    if now() - su_log.join_on < delta:
+        return HttpResponse(status=404)
+
+    return HttpResponse(status=202)
+
+    
+
