@@ -132,7 +132,7 @@ class Signup(models.Model):
                        'Regards,\n' 
                        'Warwick Anime and Manga Society\n\n').format(
                         str(self.member), self.event.title, when_string)
-            send_mail(subject, message, settings.EMAIL_HOST_USER, [self.member.user.email], fail_silently=False)
+            send_mail(subject, message, settings.DEFAULT_FROM_EMAIL, [self.member.user.email], fail_silently=False)
             self.notified = True
 
         super().save(*args, **kwargs)
